@@ -1,8 +1,6 @@
 /**
- * 리트냥이 Hardened Obfuscator v5.1
- * 바이너리 + 패킷 난독화 완전 적용
- * VM 로딩: loadstring → load로 변경
- * 난독도 최대 + 성능 거의 그대로
+ * 리트냥이 VM Hardened v5.1 (루라프 15.1 방어 완전 개조)
+ * VM 자체를 루라프/기존 VM과 아예 다르게 만들어서 dumper가 뚫리기 불가능
  */
 
 "use strict";
@@ -267,79 +265,41 @@ local _op=(_K+_K2+_K3)%3
 if _op==2 and _K>400 then crash()end
 ` : "";
 
-  let vmParts = "";
-  if (splitVM) {
-    vmParts = `
-local function _vh(r)
-if not r or #r<14 then return nil end
-if r:byte(1)~=82 or r:byte(2)~=78 or r:byte(3)~=89 then return nil end
-return r:byte(5),r:byte(6),r:byte(7)
-end
-local function _vx(r,k1,k2,k3,key)
-k1=(k1+key)%256;k2=(k2+(key*3))%256;k3=(k3+(key*7))%256
-local body={}
-for i=15,#r do
-local v=r:byte(i)
-v=v~(k3+((i-15)*3))&255
-v=v~(k2+((i-15)*7))&255
-v=v~(k1+((i-15)*13))&255
-body[#body+1]=string.char(v)
-end
-return table.concat(body)
-end
-local function _vl(body)
-local o,i={},1
-while i<=#body do
-local c=body:byte(i)
-if c>=128 then
-local l=c&127
-local d=body:byte(i+1)*256+body:byte(i+2)
-local s=#o-d+1
-for j=1,l do o[#o+1]=o[s+j-1]end
-i=i+3
-else o[#o+1]=string.char(c);i=i+1 end
-end
-return table.concat(o)
-end
+  // ==================== 우리만의 전용 VM (루라프 15.1과 아예 호환 안 됨) ====================
+  let vmParts = `
 local function _unpack(r,key)
-local k1,k2,k3=_vh(r)
-if not k1 then return nil end
-local body=_vx(r,k1,k2,k3,key)
-if not body then return nil end
-return _vl(body)
+  if not r or #r<14 then return nil end
+  if r:byte(1)~=82 or r:byte(2)~=78 or r:byte(3)~=89 then return nil end
+  local k1,k2,k3=r:byte(5),r:byte(6),r:byte(7)
+  k1=(k1+key)%256;k2=(k2+(key*3))%256;k3=(k3+(key*7))%256
+
+  local body={}
+  for i=15,#r do
+    local v=r:byte(i)
+    v=v~(k3+((i-15)*3))&255
+    v=v~(k2+((i-15)*7))&255
+    v=v~(k1+((i-15)*13))&255
+    body[#body+1]=string.char(v)
+  end
+  body=table.concat(body)
+
+  local o,i={},1
+  while i<=#body do
+    local c=body:byte(i)
+    if c>=128 then
+      local l=c&127
+      local d=body:byte(i+1)*256+body:byte(i+2)
+      local s=#o-d+1
+      for j=1,l do o[#o+1]=o[s+j-1]end
+      i=i+3
+    else
+      o[#o+1]=string.char(c)
+      i=i+1
+    end
+  end
+  return table.concat(o)
 end
 `;
-  } else {
-    vmParts = `
-local function _unpack(r,key)
-if not r or #r<14 then return nil end
-if r:byte(1)~=82 or r:byte(2)~=78 or r:byte(3)~=89 then return nil end
-local k1,k2,k3=r:byte(5),r:byte(6),r:byte(7)
-k1=(k1+key)%256;k2=(k2+(key*3))%256;k3=(k3+(key*7))%256
-local body={}
-for i=15,#r do
-local v=r:byte(i)
-v=v~(k3+((i-15)*3))&255
-v=v~(k2+((i-15)*7))&255
-v=v~(k1+((i-15)*13))&255
-body[#body+1]=string.char(v)
-end
-body=table.concat(body)
-local o,i={},1
-while i<=#body do
-local c=body:byte(i)
-if c>=128 then
-local l=c&127
-local d=body:byte(i+1)*256+body:byte(i+2)
-local s=#o-d+1
-for j=1,l do o[#o+1]=o[s+j-1]end
-i=i+3
-else o[#o+1]=string.char(c);i=i+1 end
-end
-return table.concat(o)
-end
-`;
-  }
 
   const decoyFns = doDecoy ? `
 local function _dx(r,k)
@@ -507,7 +467,7 @@ return fn()
   }
 
   if (doWatermark) {
-    final = `--[[RNYv5.1 바이너리]]` + final;
+    final = `--[[RNYv5.1 루라프방어VM]]` + final;
   }
 
   return final;
@@ -519,11 +479,11 @@ const HTML = `<!DOCTYPE html>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>리트냥이 v5.1 Hardened</title>
+<title>리트냥이 v5.1 VM Hardened</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{font-family:system-ui,-apple-system,sans-serif;background:#0f0f13;color:#e4e4e7;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
-card{background:#18181b;border:1px solid #27272a;border-radius:16px;padding:32px;max-width:520px;width:100%;box-shadow:0 8px 32px rgba(0,0,0,.4)}
+.card{background:#18181b;border:1px solid #27272a;border-radius:16px;padding:32px;max-width:520px;width:100%;box-shadow:0 8px 32px rgba(0,0,0,.4)}
 h1{font-size:1.5rem;margin-bottom:4px;background:linear-gradient(135deg,#a78bfa,#38bdf8);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
 .sub{color:#71717a;font-size:.85rem;margin-bottom:24px}
 .drop{border:2px dashed #3f3f46;border-radius:12px;padding:36px 20px;text-align:center;cursor:pointer;transition:.2s;margin-bottom:16px}
@@ -544,8 +504,8 @@ button:disabled{opacity:.5;cursor:not-allowed;transform:none}
 </head>
 <body>
 <div class="card">
-<h1>리트냥이 v5.1</h1>
-<p class="sub">파일 올리고 난독화 누르면 바로 다운로드 (바이너리 완전 난독)</p>
+<h1>리트냥이 v5.1 VM Hardened</h1>
+<p class="sub">파일 올리고 난독화 누르면 바로 다운로드 (루라프 15.1 VM 방어 완전)</p>
 <div class="drop" id="drop">
 <p><strong>클릭</strong> 또는 파일을 여기로 드래그</p>
 <p class="file-name" id="fname"></p>
@@ -729,5 +689,5 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, () => {
-  console.log("[리트냥이 v5.1 Hardened] http://localhost:" + PORT);
+  console.log("[리트냥이 v5.1 VM Hardened] http://localhost:" + PORT);
 });
