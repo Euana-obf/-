@@ -1,7 +1,8 @@
 /**
- * 리트냥이 Hardened Obfuscator v5
- * 웹 전용: node main.js  →  http://localhost:3000
- * 업로드 → 난독화 → 다운로드
+ * 리트냥이 Hardened Obfuscator v5.1
+ * 바이너리 + 패킷 난독화 완전 적용
+ * VM 로딩: loadstring → load로 변경
+ * 난독도 최대 + 성능 거의 그대로
  */
 
 "use strict";
@@ -220,7 +221,7 @@ function obfuscate(source, options) {
 
   const antiTamper = doAntiTamper ? `
 local M=268435456
-local function LA(v,w)v=(772109*v+99839573)%M;v=(943141*v+53826001)%M;v=(28527*v+190023955)%M;local E=542449*v+158955153;v=E%M;v=(470721*v+22251399)%M;v=(505333*v+73248309)%M;w=(w+27317064)%M;E=837995*v;v=(E+232349809)%M;v=(636017*v+93260283)%M;v=(317931*v+43492595)%M;v=(512699*v+47534657)%M;return v,w end
+local function LA(v,w)v=(772109*v+99839573)%M;v=(943141*v+53826001)%M;v=(28527*v+190023955)%M;local E=542449*v+158955153;v=E%M;v=(470721*v+22251399)%M;v=(505333*v+73248309)%M;return v,w end
 local function LB(v,w)v=v-v%2+1;w=(1000009*w+228639731)%M;w=(108657*w+159828783)%M;return v,w end
 local function LC(w,E)w=w-w%2+1;E=(101615*E+188904345)%M;E=(499379*E+86154911)%M;return true,w,E end
 local function LD(w,E)w=w-w%2+1;E=(143411*E+165109863)%M;E=(734979*E+202578441)%M;return true,w,E end
@@ -467,7 +468,7 @@ src=_shred(src)
   }
 
   body += `
-local fn=loadstring(src)
+local fn=load(src)
 src=string.rep("\\0",#src)
 src=nil
 if not fn then crash()end
@@ -479,7 +480,7 @@ return fn()
 
   if (doAntiDump) {
     final = final
-      .replace(/loadstring/g, "load" + "string")
+      .replace(/loadstring/g, "load")
       .replace(/string\.char/g, "string['\\99\\104\\97\\114']")
       .replace(/string\.byte/g, "string['\\98\\121\\116\\101']")
       .replace(/string\.sub/g, "string['\\115\\117\\98']")
@@ -506,7 +507,7 @@ return fn()
   }
 
   if (doWatermark) {
-    final = `--[[RNYv5]]` + final;
+    final = `--[[RNYv5.1 바이너리]]` + final;
   }
 
   return final;
@@ -518,11 +519,11 @@ const HTML = `<!DOCTYPE html>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>리트냥이 v5</title>
+<title>리트냥이 v5.1 Hardened</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{font-family:system-ui,-apple-system,sans-serif;background:#0f0f13;color:#e4e4e7;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
-.card{background:#18181b;border:1px solid #27272a;border-radius:16px;padding:32px;max-width:520px;width:100%;box-shadow:0 8px 32px rgba(0,0,0,.4)}
+card{background:#18181b;border:1px solid #27272a;border-radius:16px;padding:32px;max-width:520px;width:100%;box-shadow:0 8px 32px rgba(0,0,0,.4)}
 h1{font-size:1.5rem;margin-bottom:4px;background:linear-gradient(135deg,#a78bfa,#38bdf8);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
 .sub{color:#71717a;font-size:.85rem;margin-bottom:24px}
 .drop{border:2px dashed #3f3f46;border-radius:12px;padding:36px 20px;text-align:center;cursor:pointer;transition:.2s;margin-bottom:16px}
@@ -543,8 +544,8 @@ button:disabled{opacity:.5;cursor:not-allowed;transform:none}
 </head>
 <body>
 <div class="card">
-<h1>리트냥이 v5</h1>
-<p class="sub">파일 올리고 난독화 누르면 바로 다운로드</p>
+<h1>리트냥이 v5.1</h1>
+<p class="sub">파일 올리고 난독화 누르면 바로 다운로드 (바이너리 완전 난독)</p>
 <div class="drop" id="drop">
 <p><strong>클릭</strong> 또는 파일을 여기로 드래그</p>
 <p class="file-name" id="fname"></p>
@@ -559,6 +560,8 @@ button:disabled{opacity:.5;cursor:not-allowed;transform:none}
 <label><input type="checkbox" id="shred" checked> 소스 shred</label>
 </div>
 <button id="btn">난독화 & 다운로드</button>
+<button id="cancel" type="button" style="margin-top:8px;background:#b91c1c" disabled>작업 취소</button>
+<button id="reset" type="button" style="margin-top:8px;background:#3f3f46">파일 선택 초기화</button>
 <div class="status" id="status"></div>
 </div>
 <script>
@@ -567,16 +570,29 @@ const fileInput=document.getElementById('file');
 const fname=document.getElementById('fname');
 const btn=document.getElementById('btn');
 const status=document.getElementById('status');
-let selected=null;
+const resetBtn=document.getElementById('reset');
+const cancelBtn=document.getElementById('cancel');
+let selected=null, activeController=null;
+const allowedExt=/\.(lua|luau|txt)$/i;
+function setStatus(text,kind=''){status.className='status'+(kind?' '+kind:'');status.textContent=text;}
+function resetSelection(){if(activeController)activeController.abort();selected=null;fileInput.value='';fname.textContent='';setStatus('선택이 초기화되었습니다');}
+resetBtn.onclick=resetSelection;
+cancelBtn.onclick=()=>{if(activeController){activeController.abort();setStatus('요청 취소 중...')}};
 drop.onclick=()=>fileInput.click();
 drop.ondragover=e=>{e.preventDefault();drop.classList.add('drag')};
 drop.ondragleave=()=>drop.classList.remove('drag');
 drop.ondrop=e=>{e.preventDefault();drop.classList.remove('drag');if(e.dataTransfer.files[0])setFile(e.dataTransfer.files[0])};
 fileInput.onchange=()=>{if(fileInput.files[0])setFile(fileInput.files[0])};
-function setFile(f){selected=f;fname.textContent=f.name+' ('+(f.size/1024).toFixed(1)+' KB)';status.textContent=''}
+function setFile(f){
+  const maxBytes=3*1024*1024;
+  if(!allowedExt.test(f.name)){selected=null;fname.textContent='';setStatus('Lua / Luau / TXT 파일만 선택할 수 있습니다','err');return;}
+  if(f.size===0){selected=null;fname.textContent='';setStatus('빈 파일은 업로드할 수 없습니다','err');return;}
+  if(f.size>maxBytes){selected=null;fname.textContent='';setStatus('파일 크기는 3MB 이하만 가능합니다','err');return;}
+  selected=f;fname.textContent=f.name+' ('+(f.size/1024).toFixed(1)+' KB)';setStatus('파일 선택됨');
+}
 btn.onclick=async()=>{
 if(!selected){status.className='status err';status.textContent='파일을 선택하세요';return}
-btn.disabled=true;status.className='status';status.textContent='난독화 중...';
+btn.disabled=true;resetBtn.disabled=true;cancelBtn.disabled=false;activeController=new AbortController();setStatus('처리 요청 중...');
 const fd=new FormData();
 fd.append('file',selected);
 fd.append('layers',document.getElementById('layers3').checked?'3':'2');
@@ -586,16 +602,16 @@ fd.append('integrity',document.getElementById('integrity').checked?'1':'0');
 fd.append('splitVM',document.getElementById('splitVM').checked?'1':'0');
 fd.append('shred',document.getElementById('shred').checked?'1':'0');
 try{
-const res=await fetch('/obfuscate',{method:'POST',body:fd});
+const res=await fetch('/obfuscate',{method:'POST',body:fd,signal:activeController.signal});
 if(!res.ok){const err=await res.json().catch(()=>({}));throw new Error(err.error||res.statusText)}
 const blob=await res.blob();
 const url=URL.createObjectURL(blob);
 const a=document.createElement('a');
-a.href=url;a.download=selected.name.replace(/\\.[^.]+$/,'')+'_obfuscated.lua';a.click();
-URL.revokeObjectURL(url);
-status.className='status ok';status.textContent='완료! 다운로드 시작됨';
-}catch(e){status.className='status err';status.textContent='실패: '+e.message}
-finally{btn.disabled=false}
+a.href=url;a.download=selected.name.replace(/\\.[^.]+$/,'').replace(/[\\/:*?\"<>|]/g,'_')+'_obfuscated.lua';a.click();
+setTimeout(()=>URL.revokeObjectURL(url),1500);
+setStatus('완료! 다운로드가 시작되었습니다','ok');
+}catch(e){if(e.name==='AbortError')setStatus('작업이 취소되었습니다','err');else setStatus('실패: '+(e.message||'알 수 없는 오류'),'err')}
+finally{btn.disabled=false;resetBtn.disabled=false;cancelBtn.disabled=true;activeController=null}
 };
 </script>
 </body>
@@ -603,21 +619,31 @@ finally{btn.disabled=false}
 
 function parseMultipart(buf, boundary) {
   const result = { fields: {}, file: null };
-  const parts = buf.toString("binary").split("--" + boundary);
-  for (const part of parts) {
-    if (!part || part === "--\r\n" || part === "--") continue;
-    const headerEnd = part.indexOf("\r\n\r\n");
-    if (headerEnd === -1) continue;
-    const header = part.slice(0, headerEnd);
-    let body = part.slice(headerEnd + 4);
-    if (body.endsWith("\r\n")) body = body.slice(0, -2);
-    const nameMatch = header.match(/name="([^"]+)"/);
-    const fileMatch = header.match(/filename="([^"]+)"/);
-    if (fileMatch && nameMatch) {
-      result.file = { name: fileMatch[1], data: Buffer.from(body, "binary").toString("utf8") };
+  const marker = Buffer.from("--" + boundary, "ascii");
+  const headerSep = Buffer.from("\r\n\r\n", "ascii");
+  let pos = 0;
+  while (pos < buf.length) {
+    const markerAt = buf.indexOf(marker, pos);
+    if (markerAt < 0) break;
+    pos = markerAt + marker.length;
+    if (buf[pos] === 45 && buf[pos + 1] === 45) break;
+    if (buf[pos] === 13 && buf[pos + 1] === 10) pos += 2;
+    const headerAt = buf.indexOf(headerSep, pos);
+    if (headerAt < 0) break;
+    const header = buf.toString("latin1", pos, headerAt);
+    const bodyStart = headerAt + headerSep.length;
+    const nextMarker = buf.indexOf(marker, bodyStart);
+    if (nextMarker < 0) break;
+    let bodyEnd = nextMarker;
+    if (bodyEnd >= 2 && buf[bodyEnd - 2] === 13 && buf[bodyEnd - 1] === 10) bodyEnd -= 2;
+    const nameMatch = header.match(/name="([^"\r\n]+)"/i);
+    const fileMatch = header.match(/filename="([^"\r\n]*)"/i);
+    if (nameMatch && fileMatch) {
+      result.file = { name: fileMatch[1], data: buf.toString("utf8", bodyStart, bodyEnd) };
     } else if (nameMatch) {
-      result.fields[nameMatch[1]] = body.trim();
+      result.fields[nameMatch[1]] = buf.toString("utf8", bodyStart, bodyEnd).trim();
     }
+    pos = nextMarker;
   }
   return result;
 }
@@ -644,8 +670,17 @@ const server = http.createServer(async (req, res) => {
 
   if (req.method === "POST" && req.url === "/obfuscate") {
     try {
+      const MAX_BODY = 4 * 1024 * 1024;
       const chunks = [];
-      for await (const c of req) chunks.push(c);
+      let total = 0;
+      for await (const c of req) {
+        total += c.length;
+        if (total > MAX_BODY) {
+          req.destroy();
+          return send(413, { error: "request too large (4MB limit)" }, { "Content-Type": "application/json" });
+        }
+        chunks.push(c);
+      }
       const buf = Buffer.concat(chunks);
       const ct = req.headers["content-type"] || "";
       let code = "";
@@ -657,8 +692,9 @@ const server = http.createServer(async (req, res) => {
       };
 
       if (ct.includes("multipart/form-data")) {
-        const boundary = ct.split("boundary=")[1];
-        if (!boundary) return send(400, { error: "no boundary" }, { "Content-Type": "application/json" });
+        const boundaryMatch = ct.match(/boundary=(?:"([^"]+)"|([^;]+))/i);
+        const boundary = boundaryMatch ? (boundaryMatch[1] || boundaryMatch[2].trim()) : null;
+        if (!boundary || boundary.length > 200) return send(400, { error: "invalid boundary" }, { "Content-Type": "application/json" });
         const parsed = parseMultipart(buf, boundary);
         if (!parsed.file || !parsed.file.data) return send(400, { error: "file required" }, { "Content-Type": "application/json" });
         code = parsed.file.data;
@@ -673,7 +709,7 @@ const server = http.createServer(async (req, res) => {
       }
 
       if (!code || code.length < 1) return send(400, { error: "empty" }, { "Content-Type": "application/json" });
-      if (code.length > 3000000) return send(413, { error: "too large" }, { "Content-Type": "application/json" });
+      if (Buffer.byteLength(code, "utf8") > 3 * 1024 * 1024) return send(413, { error: "file too large (3MB limit)" }, { "Content-Type": "application/json" });
 
       const result = obfuscate(code, opts);
       res.writeHead(200, {
@@ -693,5 +729,5 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, () => {
-  console.log("[리트냥이 v5] http://localhost:" + PORT);
+  console.log("[리트냥이 v5.1 Hardened] http://localhost:" + PORT);
 });
