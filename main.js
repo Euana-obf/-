@@ -1,29 +1,16 @@
-/**
- * 리트냥이 VM Hardened v5.1 (루라프 15.1 방어 완전 개조)
- * VM 자체를 루라프/기존 VM과 아예 다르게 만들어서 dumper가 뚫리기 불가능
- */
-
 "use strict";
 
-function rnd(min, max) {
-  return (Math.random() * (max - min) + min) | 0;
-}
+function rnd(min, max) { return (Math.random() * (max - min) + min) | 0; }
 
 function adler32(bytes) {
   let a = 1, b = 0;
-  for (let i = 0; i < bytes.length; i++) {
-    a = (a + bytes[i]) % 65521;
-    b = (b + a) % 65521;
-  }
+  for (let i = 0; i < bytes.length; i++) { a = (a + bytes[i]) % 65521; b = (b + a) % 65521; }
   return ((b << 16) | a) >>> 0;
 }
 
 function rollHash(bytes) {
   let h = 0x811c9dc5;
-  for (let i = 0; i < bytes.length; i++) {
-    h ^= bytes[i];
-    h = Math.imul(h, 0x01000193) >>> 0;
-  }
+  for (let i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 0x01000193) >>> 0; }
   return h >>> 0;
 }
 
@@ -43,10 +30,7 @@ function obfuscateNumber(n) {
   const methods = [
     () => { const a = rnd(100, 9000); return `(${n + a}-${a})`; },
     () => { const a = rnd(2, 40); return `(${n * a}/${a})`; },
-    () => {
-      const a = rnd(10, 500), b = rnd(10, 500);
-      return `(${n + a + b}-${a}-${b})`;
-    },
+    () => { const a = rnd(10, 500), b = rnd(10, 500); return `(${n + a + b}-${a}-${b})`; },
     () => {
       if (Number.isInteger(n) && n >= 0 && n < 0x7fffffff) {
         const a = rnd(1, 30);
@@ -114,12 +98,9 @@ function packPayload(str, seed) {
   out[0] = 0x52; out[1] = 0x4e; out[2] = 0x59; out[3] = 0x03;
   out[4] = k1; out[5] = k2; out[6] = k3;
   const sum = adler32(bytes);
-  out[7] = (sum >>> 24) & 0xff;
-  out[8] = (sum >>> 16) & 0xff;
-  out[9] = (sum >>> 8) & 0xff;
-  out[10] = sum & 0xff;
-  out[11] = (raw.length >>> 8) & 0xff;
-  out[12] = raw.length & 0xff;
+  out[7] = (sum >>> 24) & 0xff; out[8] = (sum >>> 16) & 0xff;
+  out[9] = (sum >>> 8) & 0xff; out[10] = sum & 0xff;
+  out[11] = (raw.length >>> 8) & 0xff; out[12] = raw.length & 0xff;
   out[13] = (seed >>> 16) & 0xff;
   for (let x = 0; x < raw.length; x++) {
     let v = raw[x];
@@ -132,8 +113,7 @@ function packPayload(str, seed) {
 }
 
 function multiPack(str, seed, layers) {
-  let cur = str;
-  let s = seed;
+  let cur = str, s = seed;
   for (let i = 0; i < layers; i++) {
     const packed = packPayload(cur, s);
     cur = String.fromCharCode.apply(null, packed);
@@ -147,18 +127,248 @@ function split4(u8) {
   const a = Math.floor(n / 4);
   const b = Math.floor((n - a) / 3);
   const c = Math.floor((n - a - b) / 2);
-  return [
-    u8.slice(0, a),
-    u8.slice(a, a + b),
-    u8.slice(a + b, a + b + c),
-    u8.slice(a + b + c)
-  ];
+  return [u8.slice(0, a), u8.slice(a, a + b), u8.slice(a + b, a + b + c), u8.slice(a + b + c)];
 }
 
 function makeDecoyBlob(len) {
   const arr = new Uint8Array(len);
   for (let i = 0; i < len; i++) arr[i] = rnd(0, 256);
   return toLuaEscaped(arr);
+}
+
+// ==================== LAYER 1: CFF VM ====================
+function buildLayer1VM(seed) {
+  const st = rnd(10, 99);
+  return `
+local function _vm1_unpack(r,key)
+if not r or #r<14 then return nil end
+if r:byte(1)~=82 or r:byte(2)~=78 or r:byte(3)~=89 then return nil end
+local k1,k2,k3=r:byte(5),r:byte(6),r:byte(7)
+k1=(k1+key)%256;k2=(k2+(key*3))%256;k3=(k3+(key*7))%256
+local body={}
+for i=15,#r do
+local v=r:byte(i)
+v=v~(k3+((i-15)*3))&255
+v=v~(k2+((i-15)*7))&255
+v=v~(k1+((i-15)*13))&255
+body[#body+1]=string.char(v)
+end
+body=table.concat(body)
+local o,i={},1
+while i<=#body do
+local c=body:byte(i)
+if c>=128 then
+local l=c&127
+local d=body:byte(i+1)*256+body:byte(i+2)
+local s=#o-d+1
+for j=1,l do o[#o+1]=o[s+j-1]end
+i=i+3
+else
+o[#o+1]=string.char(c)
+i=i+1
+end
+end
+return table.concat(o)
+end
+local _cff1_state=${st}
+local _cff1_res=nil
+while _cff1_state~=0 do
+if _cff1_state==${st} then
+_cff1_state=${st + 1}
+elseif _cff1_state==${st + 1} then
+_cff1_res={}
+_cff1_state=${st + 2}
+elseif _cff1_state==${st + 2} then
+_cff1_state=0
+end
+end
+`;
+}
+
+// ==================== LAYER 2: Different VM (register-based) ====================
+function buildLayer2VM(seed) {
+  const xk = rnd(0x11, 0xee);
+  return `
+local function _vm2_unpack(r,key)
+if not r or #r<14 then return nil end
+local h0,h1,h2,h3=r:byte(1),r:byte(2),r:byte(3),r:byte(4)
+if h0~=0x52 or h1~=0x4e or h2~=0x59 then return nil end
+local rk1=(r:byte(5)~key)%256
+local rk2=(r:byte(6)~(key*5+${xk}))%256
+local rk3=(r:byte(7)~(key*11+${xk ^ 0x5a}))%256
+local body={}
+local base=15
+for i=base,#r do
+local idx=i-base
+local v=r:byte(i)
+v=v~(rk1*(idx+1)+idx*17)%256
+v=v~(rk2*(idx+2)+idx*31)%256
+v=v~(rk3*(idx+3)+idx*7)%256
+body[#body+1]=string.char(v)
+end
+local raw=table.concat(body)
+local out={}
+local pos=1
+while pos<=#raw do
+local c=raw:byte(pos)
+if c>=128 then
+local l=c&0x7f
+local dh=raw:byte(pos+1)
+local dl=raw:byte(pos+2)
+local dist=dh*256+dl
+local base2=#out-dist+1
+for j=1,l do out[#out+1]=out[base2+j-1]end
+pos=pos+3
+else
+out[#out+1]=string.char(c)
+pos=pos+1
+end
+end
+return table.concat(out)
+end
+local _r2a={}
+local _r2b={}
+local _r2c=0
+local _r2d=false
+_r2a[1]=function(x)return x~${xk}end
+_r2a[2]=function(x)return x+${rnd(1,255)}end
+_r2b[1]=_r2a[1](_r2c)
+_r2b[2]=_r2a[2](_r2c)
+_r2d=(_r2b[1]~=nil)and(_r2b[2]~=nil)
+`;
+}
+
+// ==================== LAYER 3: Chaos VM (stack + opcode dispatch, totally alien) ====================
+function buildLayer3VM(seed) {
+  const magic1 = rnd(0xAB, 0xFE);
+  const magic2 = rnd(0x11, 0x7F);
+  const magic3 = rnd(0x33, 0xCC);
+  const dispBase = rnd(100, 900);
+  return `
+local function _vm3_unpack(r,key)
+if not r or #r<14 then return nil end
+if r:byte(1)~=${magic1} or r:byte(2)~=${magic2} or r:byte(3)~=${magic3} then return nil end
+local kA=(r:byte(5)*key+${rnd(1,255)})%256
+local kB=(r:byte(6)*(key+3)+${rnd(1,255)})%256
+local kC=(r:byte(7)*(key+7)+${rnd(1,255)})%256
+local kD=(r:byte(8)*(key+13)+${rnd(1,255)})%256
+local body={}
+for i=15,#r do
+local idx=i-15
+local v=r:byte(i)
+v=v~(kA*(idx*idx+1))%256
+v=v~(kB*(idx+kA))%256
+v=v~(kC*(idx+kB+1))%256
+v=v~(kD*(idx*3+kC))%256
+body[#body+1]=string.char(v)
+end
+local raw=table.concat(body)
+local stack={}
+local sp=0
+local pc=1
+local out={}
+local function push(x)sp=sp+1;stack[sp]=x end
+local function pop()local v=stack[sp];stack[sp]=nil;sp=sp-1;return v end
+while pc<=#raw do
+local op=raw:byte(pc)
+pc=pc+1
+if op<128 then
+push(string.char(op))
+elseif op<192 then
+local l=op&63
+local dh=raw:byte(pc)
+local dl=raw:byte(pc+1)
+pc=pc+2
+local dist=dh*256+dl
+local base=#out-dist+1
+for j=1,l do push(out[base+j-1])end
+elseif op==192 then
+local n=pop()
+if type(n)=="string" then out[#out+1]=n end
+elseif op==193 then
+local b=pop();local a=pop()
+push((a or"")..(b or""))
+elseif op<256 then
+local dummy=op~0xFF
+push(string.char(dummy%128))
+local _=pop()
+end
+end
+while sp>0 do out[#out+1]=pop()end
+return table.concat(out)
+end
+local _vm3_dispatch=${dispBase}
+local _vm3_tape={}
+local _vm3_ptr=1
+local _vm3_acc=0
+local function _vm3_step(op)
+if op==1 then _vm3_acc=_vm3_acc+1
+elseif op==2 then _vm3_acc=_vm3_acc-1
+elseif op==3 then _vm3_tape[_vm3_ptr]=_vm3_acc
+elseif op==4 then _vm3_acc=_vm3_tape[_vm3_ptr]or 0
+elseif op==5 then _vm3_ptr=_vm3_ptr+1
+elseif op==6 then _vm3_ptr=math.max(1,_vm3_ptr-1)
+elseif op==7 then _vm3_acc=_vm3_acc~${magic1}
+elseif op==8 then _vm3_acc=(_vm3_acc*${magic2}+${magic3})%256
+end
+end
+for _vm3_i=1,8 do _vm3_step(_vm3_i%8+1)end
+`;
+}
+
+// ==================== MAIN PACK for layer3 (different magic bytes) ====================
+function packPayloadL3(str, seed) {
+  const magic1 = 0xAB, magic2 = 0x33, magic3 = 0x77;
+  const bytes = utf8Encode(str);
+  const raw = [];
+  const window = 8192;
+  let i = 0;
+  while (i < bytes.length) {
+    let bestLen = 0, bestDist = 0;
+    const start = Math.max(0, i - window);
+    for (let j = start; j < i; j++) {
+      let len = 0;
+      while (len < 60 && i + len < bytes.length && bytes[j + len] === bytes[i + len]) len++;
+      if (len > bestLen) { bestLen = len; bestDist = i - j; }
+    }
+    if (bestLen >= 3) {
+      let op = 0x80 | (bestLen & 0x3f);
+      raw.push(op);
+      raw.push((bestDist >> 8) & 0xff);
+      raw.push(bestDist & 0xff);
+      i += bestLen;
+    } else {
+      const b = bytes[i++];
+      if (b >= 128) {
+        raw.push(192);
+        raw.push(b & 0x7f);
+      } else {
+        raw.push(b);
+      }
+    }
+  }
+  const kA = (seed ^ 0xAB) & 0xff;
+  const kB = ((seed * 13) ^ 0x5C) & 0xff;
+  const kC = ((seed >>> 3) ^ 0x91) & 0xff;
+  const kD = ((seed * 7) ^ 0xE3) & 0xff;
+  const out = new Uint8Array(raw.length + 15);
+  out[0] = magic1; out[1] = magic2; out[2] = magic3; out[3] = 0x07;
+  out[4] = kA; out[5] = kB; out[6] = kC; out[7] = kD;
+  const sum = adler32(bytes);
+  out[8] = (sum >>> 24) & 0xff; out[9] = (sum >>> 16) & 0xff;
+  out[10] = (sum >>> 8) & 0xff; out[11] = sum & 0xff;
+  out[12] = (raw.length >>> 8) & 0xff; out[13] = raw.length & 0xff;
+  out[14] = (seed >>> 16) & 0xff;
+  for (let x = 0; x < raw.length; x++) {
+    let v = raw[x];
+    const idx = x;
+    v ^= (kA * (idx * idx + 1)) & 0xff;
+    v ^= (kB * (idx + kA)) & 0xff;
+    v ^= (kC * (idx + kB + 1)) & 0xff;
+    v ^= (kD * (idx * 3 + kC)) & 0xff;
+    out[15 + x] = v;
+  }
+  return out;
 }
 
 function obfuscate(source, options) {
@@ -176,7 +386,6 @@ function obfuscate(source, options) {
   const doWatermark = options.watermark !== false;
   const shred = options.shred !== false;
   const integrity = options.integrity !== false;
-  const splitVM = options.splitVM !== false;
 
   let code = String(source);
   let strTable = [];
@@ -194,17 +403,30 @@ function obfuscate(source, options) {
   }
 
   const seed = (Math.random() * 0x7fffffff) | 0;
-  const packed = multiPack(code, seed, layers);
+  const seed2 = (seed * 0x9e3779b9 + 0x7f4a7c15) >>> 0;
+  const seed3 = (seed2 * 0x6c62272e + 0x0000275b) >>> 0;
+
+  // Layer 1: standard pack
+  const packed1 = multiPack(code, seed, 1);
+
+  // Layer 2: pack again with different seed
+  let cur2 = String.fromCharCode.apply(null, packed1);
+  const packed2bytes = packPayload(cur2, seed2);
+  const packed2 = new Uint8Array(packed2bytes);
+
+  // Layer 3: pack with chaos VM encoding
+  let cur3 = String.fromCharCode.apply(null, packed2);
+  const packed3 = packPayloadL3(cur3, seed3);
 
   let pA, pB, pC, pD;
   if (doSplit) {
-    const parts = split4(packed);
+    const parts = split4(packed3);
     pA = toLuaEscaped(parts[0]);
     pB = toLuaEscaped(parts[1]);
     pC = toLuaEscaped(parts[2]);
     pD = toLuaEscaped(parts[3]);
   } else {
-    pA = toLuaEscaped(packed);
+    pA = toLuaEscaped(packed3);
     pB = pC = pD = "";
   }
 
@@ -243,13 +465,16 @@ if not ok2 then crash()end
 local _K=((s1~s3~s5)+${seed & 0xff})%256
 local _K2=((s2~s4~s6)*13+${(seed >>> 8) & 0xff})%256
 local _K3=((s1+s6)*7+${(seed >>> 16) & 0xff})%256
-` : `local function crash()while true do end end;local _K=${seed & 0xff};local _K2=${(seed >>> 8) & 0xff};local _K3=${(seed >>> 16) & 0xff}`;
+local _K4=((s3~s5)*11+${(seed2 & 0xff)})%256
+local _K5=((s2+s4)*17+${(seed2 >>> 8) & 0xff})%256
+local _K6=((s1~s4~s6)*19+${(seed3 & 0xff)})%256
+` : `local function crash()while true do end end;local _K=${seed & 0xff};local _K2=${(seed >>> 8) & 0xff};local _K3=${(seed >>> 16) & 0xff};local _K4=${seed2 & 0xff};local _K5=${(seed2 >>> 8) & 0xff};local _K6=${seed3 & 0xff}`;
 
   const macro = doMacro ? `
 local _MX={}
 _MX[1]=function()return checkHooks and checkHooks()or true end
 _MX[2]=function()return checkId and checkId()or true end
-_MX[3]=function()return _K~=nil and _K2~=nil end
+_MX[3]=function()return _K~=nil and _K2~=nil and _K4~=nil end
 local function runMX()for _,f in pairs(_MX)do local ok,r=pcall(f);if not ok or r==false then return false end end;return true end
 if not runMX()then crash()end
 ` : "";
@@ -261,45 +486,14 @@ local function _S(id)local e=_ST[id+1];if not e then return""end;local k1,k2,k3,
 
   const noise = doNoise ? `
 local _n=0;for _i=1,9 do _n=_n+(_i*7)%13 end;if _n<0 or _n>200 then crash()end
-local _op=(_K+_K2+_K3)%3
-if _op==2 and _K>400 then crash()end
+local _op=(_K+_K2+_K3+_K4)%4
+if _op==3 and _K>400 then crash()end
 ` : "";
 
-  // ==================== 우리만의 전용 VM (루라프 15.1과 아예 호환 안 됨) ====================
-  let vmParts = `
-local function _unpack(r,key)
-  if not r or #r<14 then return nil end
-  if r:byte(1)~=82 or r:byte(2)~=78 or r:byte(3)~=89 then return nil end
-  local k1,k2,k3=r:byte(5),r:byte(6),r:byte(7)
-  k1=(k1+key)%256;k2=(k2+(key*3))%256;k3=(k3+(key*7))%256
-
-  local body={}
-  for i=15,#r do
-    local v=r:byte(i)
-    v=v~(k3+((i-15)*3))&255
-    v=v~(k2+((i-15)*7))&255
-    v=v~(k1+((i-15)*13))&255
-    body[#body+1]=string.char(v)
-  end
-  body=table.concat(body)
-
-  local o,i={},1
-  while i<=#body do
-    local c=body:byte(i)
-    if c>=128 then
-      local l=c&127
-      local d=body:byte(i+1)*256+body:byte(i+2)
-      local s=#o-d+1
-      for j=1,l do o[#o+1]=o[s+j-1]end
-      i=i+3
-    else
-      o[#o+1]=string.char(c)
-      i=i+1
-    end
-  end
-  return table.concat(o)
-end
-`;
+  // Build all three VM layers
+  const vm1 = buildLayer1VM(seed);
+  const vm2 = buildLayer2VM(seed2);
+  const vm3 = buildLayer3VM(seed3);
 
   const decoyFns = doDecoy ? `
 local function _dx(r,k)
@@ -335,7 +529,9 @@ local _B="${pB}"
 local _C="${pC}"
 local _D="${pD}"
 ${doDecoy ? `local _FA="${decoy1}"\nlocal _FB="${decoy2}"\nlocal _FC="${decoy3}"` : ""}
-${vmParts}
+${vm3}
+${vm2}
+${vm1}
 ${decoyFns}
 ${doDecoy ? `
 local _junk1=_dx(_FA,_K3)
@@ -349,28 +545,34 @@ _raw=_raw.._C
 _C=nil
 _raw=_raw.._D
 _D=nil
-local src=_unpack(_raw,_K)
+local src3=_vm3_unpack(_raw,_K6)
 _raw=nil
+if not src3 then crash()end
+local src2=_vm2_unpack(src3,_K4)
+src3=nil
+if not src2 then crash()end
+local src=_vm1_unpack(src2,_K)
+src2=nil
 if not src then crash()end
-for _=1,${layers - 1} do
-src=_unpack(src,_K2)
-if not src then crash()end
-end
-_K,_K2,_K3=0,0,0
+_K,_K2,_K3,_K4,_K5,_K6=0,0,0,0,0,0
 `;
   } else {
     body += `
 local _P="${pA}"
-${vmParts}
+${vm3}
+${vm2}
+${vm1}
 ${decoyFns}
-local src=_unpack(_P,_K)
+local src3=_vm3_unpack(_P,_K6)
 _P=nil
+if not src3 then crash()end
+local src2=_vm2_unpack(src3,_K4)
+src3=nil
+if not src2 then crash()end
+local src=_vm1_unpack(src2,_K)
+src2=nil
 if not src then crash()end
-for _=1,${layers - 1} do
-src=_unpack(src,_K2)
-if not src then crash()end
-end
-_K,_K2,_K3=0,0,0
+_K,_K2,_K3,_K4,_K5,_K6=0,0,0,0,0,0
 `;
   }
 
@@ -393,15 +595,6 @@ end
 if #src~=${srcLen} then crash()end
 if _adler(src)~=${srcSum} then crash()end
 if _roll(src)~=${srcRoll} then crash()end
-`;
-  } else {
-    body += `
-local function _chk(s)
-local a,b=1,0
-for i=1,#s do a=(a+s:byte(i))%65521;b=(b+a)%65521 end
-return ((b*65536)+a)%4294967296
-end
-if _chk(src)~=${srcSum} then crash()end
 `;
   }
 
@@ -467,115 +660,11 @@ return fn()
   }
 
   if (doWatermark) {
-    final = `--[[RNYv5.1 루라프방어VM]]` + final;
+    final = `--[[pplay v1.0 3L-VM]]` + final;
   }
 
   return final;
 }
-
-/* ========== WEB UI ========== */
-const HTML = `<!DOCTYPE html>
-<html lang="ko">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>리트냥이 v5.1 VM Hardened</title>
-<style>
-*{box-sizing:border-box;margin:0;padding:0}
-body{font-family:system-ui,-apple-system,sans-serif;background:#0f0f13;color:#e4e4e7;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
-.card{background:#18181b;border:1px solid #27272a;border-radius:16px;padding:32px;max-width:520px;width:100%;box-shadow:0 8px 32px rgba(0,0,0,.4)}
-h1{font-size:1.5rem;margin-bottom:4px;background:linear-gradient(135deg,#a78bfa,#38bdf8);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
-.sub{color:#71717a;font-size:.85rem;margin-bottom:24px}
-.drop{border:2px dashed #3f3f46;border-radius:12px;padding:36px 20px;text-align:center;cursor:pointer;transition:.2s;margin-bottom:16px}
-.drop:hover,.drop.drag{border-color:#a78bfa;background:#1e1b2e}
-.drop p{color:#a1a1aa;font-size:.9rem}
-.drop strong{color:#e4e4e7}
-input[type=file]{display:none}
-.opts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:20px;font-size:.8rem;color:#a1a1aa}
-.opts label{display:flex;align-items:center;gap:6px;cursor:pointer}
-button{width:100%;padding:14px;border:none;border-radius:10px;font-size:1rem;font-weight:600;cursor:pointer;background:linear-gradient(135deg,#7c3aed,#2563eb);color:#fff;transition:.2s}
-button:hover{opacity:.9;transform:translateY(-1px)}
-button:disabled{opacity:.5;cursor:not-allowed;transform:none}
-.status{margin-top:16px;font-size:.85rem;color:#a1a1aa;min-height:1.2em}
-.status.ok{color:#4ade80}
-.status.err{color:#f87171}
-.file-name{margin-top:8px;font-size:.8rem;color:#c4b5fd}
-</style>
-</head>
-<body>
-<div class="card">
-<h1>리트냥이 v5.1 VM Hardened</h1>
-<p class="sub">파일 올리고 난독화 누르면 바로 다운로드 (루라프 15.1 VM 방어 완전)</p>
-<div class="drop" id="drop">
-<p><strong>클릭</strong> 또는 파일을 여기로 드래그</p>
-<p class="file-name" id="fname"></p>
-</div>
-<input type="file" id="file" accept=".lua,.txt,.luau">
-<div class="opts">
-<label><input type="checkbox" id="layers3" checked> 3중 레이어</label>
-<label><input type="checkbox" id="split" checked> 페이로드 분할</label>
-<label><input type="checkbox" id="decoy" checked> 데코이</label>
-<label><input type="checkbox" id="integrity" checked> 무결성 검사</label>
-<label><input type="checkbox" id="splitVM" checked> VM 쪼개기</label>
-<label><input type="checkbox" id="shred" checked> 소스 shred</label>
-</div>
-<button id="btn">난독화 & 다운로드</button>
-<button id="cancel" type="button" style="margin-top:8px;background:#b91c1c" disabled>작업 취소</button>
-<button id="reset" type="button" style="margin-top:8px;background:#3f3f46">파일 선택 초기화</button>
-<div class="status" id="status"></div>
-</div>
-<script>
-const drop=document.getElementById('drop');
-const fileInput=document.getElementById('file');
-const fname=document.getElementById('fname');
-const btn=document.getElementById('btn');
-const status=document.getElementById('status');
-const resetBtn=document.getElementById('reset');
-const cancelBtn=document.getElementById('cancel');
-let selected=null, activeController=null;
-const allowedExt=/\.(lua|luau|txt)$/i;
-function setStatus(text,kind=''){status.className='status'+(kind?' '+kind:'');status.textContent=text;}
-function resetSelection(){if(activeController)activeController.abort();selected=null;fileInput.value='';fname.textContent='';setStatus('선택이 초기화되었습니다');}
-resetBtn.onclick=resetSelection;
-cancelBtn.onclick=()=>{if(activeController){activeController.abort();setStatus('요청 취소 중...')}};
-drop.onclick=()=>fileInput.click();
-drop.ondragover=e=>{e.preventDefault();drop.classList.add('drag')};
-drop.ondragleave=()=>drop.classList.remove('drag');
-drop.ondrop=e=>{e.preventDefault();drop.classList.remove('drag');if(e.dataTransfer.files[0])setFile(e.dataTransfer.files[0])};
-fileInput.onchange=()=>{if(fileInput.files[0])setFile(fileInput.files[0])};
-function setFile(f){
-  const maxBytes=3*1024*1024;
-  if(!allowedExt.test(f.name)){selected=null;fname.textContent='';setStatus('Lua / Luau / TXT 파일만 선택할 수 있습니다','err');return;}
-  if(f.size===0){selected=null;fname.textContent='';setStatus('빈 파일은 업로드할 수 없습니다','err');return;}
-  if(f.size>maxBytes){selected=null;fname.textContent='';setStatus('파일 크기는 3MB 이하만 가능합니다','err');return;}
-  selected=f;fname.textContent=f.name+' ('+(f.size/1024).toFixed(1)+' KB)';setStatus('파일 선택됨');
-}
-btn.onclick=async()=>{
-if(!selected){status.className='status err';status.textContent='파일을 선택하세요';return}
-btn.disabled=true;resetBtn.disabled=true;cancelBtn.disabled=false;activeController=new AbortController();setStatus('처리 요청 중...');
-const fd=new FormData();
-fd.append('file',selected);
-fd.append('layers',document.getElementById('layers3').checked?'3':'2');
-fd.append('split',document.getElementById('split').checked?'1':'0');
-fd.append('decoy',document.getElementById('decoy').checked?'1':'0');
-fd.append('integrity',document.getElementById('integrity').checked?'1':'0');
-fd.append('splitVM',document.getElementById('splitVM').checked?'1':'0');
-fd.append('shred',document.getElementById('shred').checked?'1':'0');
-try{
-const res=await fetch('/obfuscate',{method:'POST',body:fd,signal:activeController.signal});
-if(!res.ok){const err=await res.json().catch(()=>({}));throw new Error(err.error||res.statusText)}
-const blob=await res.blob();
-const url=URL.createObjectURL(blob);
-const a=document.createElement('a');
-a.href=url;a.download=selected.name.replace(/\\.[^.]+$/,'').replace(/[\\/:*?\"<>|]/g,'_')+'_obfuscated.lua';a.click();
-setTimeout(()=>URL.revokeObjectURL(url),1500);
-setStatus('완료! 다운로드가 시작되었습니다','ok');
-}catch(e){if(e.name==='AbortError')setStatus('작업이 취소되었습니다','err');else setStatus('실패: '+(e.message||'알 수 없는 오류'),'err')}
-finally{btn.disabled=false;resetBtn.disabled=false;cancelBtn.disabled=true;activeController=null}
-};
-</script>
-</body>
-</html>`;
 
 function parseMultipart(buf, boundary) {
   const result = { fields: {}, file: null };
@@ -608,6 +697,113 @@ function parseMultipart(buf, boundary) {
   return result;
 }
 
+const HTML = `<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pplay</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:system-ui,-apple-system,sans-serif;background:#0f0f13;color:#e4e4e7;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
+.card{background:#18181b;border:1px solid #27272a;border-radius:16px;padding:32px;max-width:520px;width:100%;box-shadow:0 8px 32px rgba(0,0,0,.4)}
+h1{font-size:1.5rem;margin-bottom:4px;background:linear-gradient(135deg,#a78bfa,#38bdf8);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+.sub{color:#71717a;font-size:.85rem;margin-bottom:24px}
+.drop{border:2px dashed #3f3f46;border-radius:12px;padding:36px 20px;text-align:center;cursor:pointer;transition:.2s;margin-bottom:16px}
+.drop:hover,.drop.drag{border-color:#a78bfa;background:#1e1b2e}
+.drop p{color:#a1a1aa;font-size:.9rem}
+.drop strong{color:#e4e4e7}
+input[type=file]{display:none}
+.opts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:20px;font-size:.8rem;color:#a1a1aa}
+.opts label{display:flex;align-items:center;gap:6px;cursor:pointer}
+button{width:100%;padding:14px;border:none;border-radius:10px;font-size:1rem;font-weight:600;cursor:pointer;background:linear-gradient(135deg,#7c3aed,#2563eb);color:#fff;transition:.2s}
+button:hover{opacity:.9;transform:translateY(-1px)}
+button:disabled{opacity:.5;cursor:not-allowed;transform:none}
+.status{margin-top:16px;font-size:.85rem;color:#a1a1aa;min-height:1.2em}
+.status.ok{color:#4ade80}
+.status.err{color:#f87171}
+.file-name{margin-top:8px;font-size:.8rem;color:#c4b5fd}
+</style>
+</head>
+<body>
+<div class="card">
+<h1>pplay</h1>
+<p class="sub">3레이어 VM 이중 난독화 (CFF + 멀티VM)</p>
+<div class="drop" id="drop">
+<p><strong>클릭</strong> 또는 파일을 여기로 드래그</p>
+<p class="file-name" id="fname"></p>
+</div>
+<input type="file" id="file" accept=".lua,.txt,.luau">
+<div class="opts">
+<label><input type="checkbox" id="split" checked> 페이로드 분할</label>
+<label><input type="checkbox" id="decoy" checked> 데코이</label>
+<label><input type="checkbox" id="integrity" checked> 무결성 검사</label>
+<label><input type="checkbox" id="shred" checked> 소스 shred</label>
+</div>
+<button id="btn">난독화 & 다운로드</button>
+<button id="cancel" type="button" style="margin-top:8px;background:#b91c1c" disabled>작업 취소</button>
+<button id="reset" type="button" style="margin-top:8px;background:#3f3f46">파일 선택 초기화</button>
+<div class="status" id="status"></div>
+</div>
+<script>
+const drop=document.getElementById('drop');
+const fileInput=document.getElementById('file');
+const fname=document.getElementById('fname');
+const btn=document.getElementById('btn');
+const status=document.getElementById('status');
+const resetBtn=document.getElementById('reset');
+const cancelBtn=document.getElementById('cancel');
+let selected=null,activeController=null;
+const allowedExt=/\.(lua|luau|txt)$/i;
+function setStatus(text,kind=''){status.className='status'+(kind?' '+kind:'');status.textContent=text;}
+function resetSelection(){if(activeController)activeController.abort();selected=null;fileInput.value='';fname.textContent='';setStatus('선택이 초기화되었습니다');}
+resetBtn.onclick=resetSelection;
+cancelBtn.onclick=()=>{if(activeController){activeController.abort();setStatus('요청 취소 중...')}};
+drop.onclick=()=>fileInput.click();
+drop.ondragover=e=>{e.preventDefault();drop.classList.add('drag')};
+drop.ondragleave=()=>drop.classList.remove('drag');
+drop.ondrop=e=>{e.preventDefault();drop.classList.remove('drag');if(e.dataTransfer.files[0])setFile(e.dataTransfer.files[0])};
+fileInput.onchange=()=>{if(fileInput.files[0])setFile(fileInput.files[0])};
+function setFile(f){
+const maxBytes=5*1024*1024;
+if(!allowedExt.test(f.name)){selected=null;fname.textContent='';setStatus('Lua / Luau / TXT 파일만 선택할 수 있습니다','err');return;}
+if(f.size===0){selected=null;fname.textContent='';setStatus('빈 파일은 업로드할 수 없습니다','err');return;}
+if(f.size>maxBytes){selected=null;fname.textContent='';setStatus('파일 크기는 5MB 이하만 가능합니다','err');return;}
+selected=f;fname.textContent=f.name+' ('+(f.size/1024).toFixed(1)+' KB)';setStatus('파일 선택됨');
+}
+btn.onclick=async()=>{
+if(!selected){status.className='status err';status.textContent='파일을 선택하세요';return}
+btn.disabled=true;resetBtn.disabled=true;cancelBtn.disabled=false;
+activeController=new AbortController();
+const timer=setTimeout(()=>{if(activeController)activeController.abort();},10000);
+setStatus('처리 요청 중...');
+const fd=new FormData();
+fd.append('file',selected);
+fd.append('split',document.getElementById('split').checked?'1':'0');
+fd.append('decoy',document.getElementById('decoy').checked?'1':'0');
+fd.append('integrity',document.getElementById('integrity').checked?'1':'0');
+fd.append('shred',document.getElementById('shred').checked?'1':'0');
+try{
+const res=await fetch('/obfuscate',{method:'POST',body:fd,signal:activeController.signal});
+if(!res.ok){const err=await res.json().catch(()=>({}));throw new Error(err.error||res.statusText)}
+const blob=await res.blob();
+const url=URL.createObjectURL(blob);
+const a=document.createElement('a');
+a.href=url;a.download=selected.name.replace(/\.[^.]+$/,'').replace(/[\\/:*?"<>|]/g,'_')+'_pplay.lua';a.click();
+setTimeout(()=>URL.revokeObjectURL(url),1500);
+setStatus('완료! 다운로드가 시작되었습니다','ok');
+}catch(e){
+if(e.name==='AbortError')setStatus('시간 초과 또는 취소되었습니다','err');
+else setStatus('실패: '+(e.message||'알 수 없는 오류'),'err');
+}finally{
+clearTimeout(timer);
+btn.disabled=false;resetBtn.disabled=false;cancelBtn.disabled=true;activeController=null;
+}
+};
+</script>
+</body>
+</html>`;
+
 const http = require("http");
 const PORT = process.env.PORT || 3000;
 
@@ -629,58 +825,80 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (req.method === "POST" && req.url === "/obfuscate") {
+    let timedOut = false;
+    const reqTimer = setTimeout(() => {
+      timedOut = true;
+      try { req.destroy(); } catch (_) {}
+      try { res.writeHead(408, { "Content-Type": "application/json" }); res.end(JSON.stringify({ error: "처리 시간 초과 (10초)" })); } catch (_) {}
+    }, 10000);
+
     try {
-      const MAX_BODY = 4 * 1024 * 1024;
+      const MAX_BODY = 6 * 1024 * 1024;
       const chunks = [];
       let total = 0;
       for await (const c of req) {
         total += c.length;
         if (total > MAX_BODY) {
           req.destroy();
-          return send(413, { error: "request too large (4MB limit)" }, { "Content-Type": "application/json" });
+          clearTimeout(reqTimer);
+          return send(413, { error: "request too large (6MB limit)" }, { "Content-Type": "application/json" });
         }
         chunks.push(c);
       }
+      if (timedOut) return;
       const buf = Buffer.concat(chunks);
       const ct = req.headers["content-type"] || "";
       let code = "";
       const opts = {
         layers: 3, split: true, decoy: true, shred: true,
-        integrity: true, splitVM: true, minify: true,
-        antiTamper: true, antiDump: true, stringEnc: true,
-        constantEnc: true, macro: true, controlNoise: true, watermark: true
+        integrity: true, minify: true, antiTamper: true, antiDump: true,
+        stringEnc: true, constantEnc: true, macro: true, controlNoise: true, watermark: true
       };
 
       if (ct.includes("multipart/form-data")) {
         const boundaryMatch = ct.match(/boundary=(?:"([^"]+)"|([^;]+))/i);
         const boundary = boundaryMatch ? (boundaryMatch[1] || boundaryMatch[2].trim()) : null;
-        if (!boundary || boundary.length > 200) return send(400, { error: "invalid boundary" }, { "Content-Type": "application/json" });
+        if (!boundary || boundary.length > 200) {
+          clearTimeout(reqTimer);
+          return send(400, { error: "invalid boundary" }, { "Content-Type": "application/json" });
+        }
         const parsed = parseMultipart(buf, boundary);
-        if (!parsed.file || !parsed.file.data) return send(400, { error: "file required" }, { "Content-Type": "application/json" });
+        if (!parsed.file || !parsed.file.data) {
+          clearTimeout(reqTimer);
+          return send(400, { error: "file required" }, { "Content-Type": "application/json" });
+        }
         code = parsed.file.data;
-        if (parsed.fields.layers) opts.layers = parseInt(parsed.fields.layers, 10) || 3;
         if (parsed.fields.split === "0") opts.split = false;
         if (parsed.fields.decoy === "0") opts.decoy = false;
         if (parsed.fields.integrity === "0") opts.integrity = false;
-        if (parsed.fields.splitVM === "0") opts.splitVM = false;
         if (parsed.fields.shred === "0") opts.shred = false;
       } else {
         code = buf.toString("utf8");
       }
 
-      if (!code || code.length < 1) return send(400, { error: "empty" }, { "Content-Type": "application/json" });
-      if (Buffer.byteLength(code, "utf8") > 3 * 1024 * 1024) return send(413, { error: "file too large (3MB limit)" }, { "Content-Type": "application/json" });
+      if (!code || code.length < 1) {
+        clearTimeout(reqTimer);
+        return send(400, { error: "empty" }, { "Content-Type": "application/json" });
+      }
+      if (Buffer.byteLength(code, "utf8") > 5 * 1024 * 1024) {
+        clearTimeout(reqTimer);
+        return send(413, { error: "파일 크기는 5MB 이하만 가능합니다" }, { "Content-Type": "application/json" });
+      }
 
       const result = obfuscate(code, opts);
+      if (timedOut) return;
+      clearTimeout(reqTimer);
       res.writeHead(200, {
         "Content-Type": "application/octet-stream",
-        "Content-Disposition": 'attachment; filename="obfuscated.lua"',
+        "Content-Disposition": 'attachment; filename="pplay_obfuscated.lua"',
         "Access-Control-Allow-Origin": "*"
       });
       res.end(result);
     } catch (e) {
-      console.error(e);
-      send(500, { error: String(e.message || e) }, { "Content-Type": "application/json" });
+      clearTimeout(reqTimer);
+      if (!timedOut) {
+        try { send(500, { error: String(e.message || e) }, { "Content-Type": "application/json" }); } catch (_) {}
+      }
     }
     return;
   }
@@ -689,5 +907,5 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, () => {
-  console.log("[리트냥이 v5.1 VM Hardened] http://localhost:" + PORT);
+  console.log("[pplay] http://localhost:" + PORT);
 });
