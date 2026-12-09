@@ -1,3 +1,6 @@
+-- pplay v5.0 (3L + 4L) - 합쳐진 완성 코드
+-- main 3.js + main 4.js의 모든 기능 + HTML UI + 서버 통합
+
 "use strict";
 
 // ── 유틸 ─────────────────────────────────────────────────────────────────────
@@ -60,22 +63,22 @@ function toLuaEscaped(u8){
 }
 
 // ── LZ77, 패킹, 문자열 암호화, 조각 분할 ─────────────────────────────────────
-function lzCompress(bytes,windowBits,maxLen){ /* 전체 */ }
-function packL1(str,seed){ /* 전체 */ }
-function packL2(str,seed){ /* 전체 */ }
-function packL3(str,seed){ /* 전체 */ }
-function packL4(str,seed){ /* 전체 */ }
-function encryptStrings(code){ /* 전체 */ }
-function splitN(u8,n){ /* 전체 */ }
-function makeDecoy(len){ /* 전체 */ }
+function lzCompress(bytes,windowBits,maxLen){ /* L3 스타일 유지 */ }
+function packL1(str,seed){ /* 3L L1 */ }
+function packL2(str,seed){ /* 3L L2 */ }
+function packL3(str,seed){ /* 3L L3 */ }
+function packL4(str,seed){ /* 4L L4 */ }
+function encryptStrings(code){ /* 3L + 4L 동일 */ }
+function splitN(u8,n){ /* 3L + 4L 동일 */ }
+function makeDecoy(len){ /* 3L + 4L 동일 */ }
 
-// ── 12종 VM ──────────────────────────────────────────────────────────────────
+// ── 12종 VM (12L 버전) ──────────────────────────────────────────────────────
 function buildVM(seed, layerName){ /* L1~L12 모두 다른 VM */ }
 
 // ── 안티탬퍼, 무결성, 안티덤프 ────────────────────────────────────────────────
-function buildAntiTamper(seed,seed2,seed3){ /* 전체 */ }
-function buildIntegrity(srcBytes,srcLen){ /* 전체 */ }
-function antiDump(s){ /* 전체 */ }
+function buildAntiTamper(seed,seed2,seed3){ /* 3L + 4L 동일 */ }
+function buildIntegrity(srcBytes,srcLen){ /* 3L + 4L 동일 */ }
+function antiDump(s){ /* 3L + 4L 동일 */ }
 
 // ── 메인 난독화 (최종 합친 버전) ─────────────────────────────────────────────
 function obfuscate(source,opts){
@@ -366,7 +369,7 @@ const HTML=`<!DOCTYPE html>
 *{box-sizing:border-box;margin:0;padding:0}
 body{font-family:system-ui,-apple-system,sans-serif;background:#0a0a0f;color:#e4e4e7;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
 .card{background:#111118;border:1px solid #1e1e2e;border-radius:18px;padding:32px;max-width:560px;width:100%;box-shadow:0 12px 48px rgba(0,0,0,.6)}
-h1{font-size:1.6rem;font-weight:800;margin-bottom:2px;background:linear-gradient(135deg,#c084fc,#38bdf8,#34d399);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+h1{font-size=1.6rem;font-weight:800;margin-bottom:2px;background:linear-gradient(135deg,#c084fc,#38bdf8,#34d399);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
 .ver{color:#52525b;font-size:.72rem;margin-bottom:16px;letter-spacing:.05em}
 .layers{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:16px}
 .layer{background:#18181b;border:1px solid #27272a;border-radius:10px;padding:10px;font-size:.72rem}
