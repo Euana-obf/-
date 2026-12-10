@@ -1,3 +1,4 @@
+// ── pplay v3.0 · 최대 5초 난독화 버전 ───────────────────────────────────────
 "use strict";
 
 // ── 유틸 ─────────────────────────────────────────────────────────────────────
@@ -114,8 +115,8 @@ function lzCompress(bytes,windowBits,maxLen){
   return raw;
 }
 
-// ── 패킹 (L1~L3) ─────────────────────────────────────────────────────────────
-function packL1(str,seed){ /* 기존과 동일 */ 
+// ── 패킹 (L1~L5) ─────────────────────────────────────────────────────────────
+function packL1(str,seed){ 
   const bytes=utf8Encode(str);
   const tokens=lzCompress(bytes,13,127);
   const raw=[];
@@ -144,7 +145,7 @@ function packL1(str,seed){ /* 기존과 동일 */
   return out;
 }
 
-function packL2(str,seed){ /* 기존과 동일 */ 
+function packL2(str,seed){ 
   const bytes=utf8Encode(str);
   const tokens=lzCompress(bytes,13,63);
   const raw=[];
@@ -178,7 +179,7 @@ function packL2(str,seed){ /* 기존과 동일 */
   return out;
 }
 
-function packL3(str,seed){ /* 기존과 동일 */ 
+function packL3(str,seed){ 
   const bytes=utf8Encode(str);
   const opcodeBase=0x40+rnd(0,0x1F);
   const ESC=0xFF;
@@ -218,7 +219,7 @@ function packL3(str,seed){ /* 기존과 동일 */
 }
 
 // ── 문자열 암호화, 조각 분할, makeDecoy ─────────────────────────────────────
-function encryptStrings(code){ /* 기존과 동일 */ 
+function encryptStrings(code){ 
   const table=[]; const map=new Map();
   const re=/(["'])(?:(?=(\\?))\2.)*?\1/g;
   let m;
@@ -247,7 +248,7 @@ function encryptStrings(code){ /* 기존과 동일 */
   return{code:newCode,table};
 }
 
-function splitN(u8,n){ /* 기존과 동일 */ 
+function splitN(u8,n){ 
   const pts=[0];
   const step=Math.floor(u8.length/n);
   for(let i=1;i<n;i++)pts.push(step*i+rnd(-step/4,step/4)|0);
@@ -272,7 +273,6 @@ function makeDecoy(len){
 }
 
 // ── VM 생성기 (모두 다르고, 난해하게 극도로 복잡하게) ──────────────────────
-// L1 VM
 function buildVM1(seed){
   const nStates=rnd(8,16);
   const baseState=rnd(100,900);
@@ -324,7 +324,6 @@ end
 ${chain}`;
 }
 
-// L2 VM
 function buildVM2(seed){
   const xk=rnd(0x11,0xee),yk=rnd(0x22,0xdd),zk=rnd(0x33,0xcc);
   const mi1=rnd(10,500),mi2=rnd(10,500),mi3=rnd(10,500);
@@ -389,7 +388,6 @@ local _vm2_mut=${mutKey}
 `;
 }
 
-// L3 VM
 function buildVM3(seed){
   const kA=(seed^0xDE)&0xff,kB=((seed*0x9e37)^0xAD)&0xff;
   const kC=((seed>>>9)^0xBE)&0xff,kD=((seed*0x5A5A)^0xEF)&0xff;
@@ -482,7 +480,6 @@ end
 `;
 }
 
-// L4 VM (숫자키 + 바이너리 트리 + 중첩 CFF + 중첩 난독화)
 function buildVML4(seed){
   const kA=(seed^0x12)&0xff,kB=((seed*0x37)^0x34)&0xff;
   const kC=((seed>>>7)^0x89)&0xff,kD=((seed*0x5A)^0xEF)&0xff;
@@ -575,7 +572,6 @@ end
 `;
 }
 
-// L5 VM
 function buildVML5(seed){
   const kA=(seed^0xDE)&0xff,kB=((seed*0x9e37)^0xAD)&0xff;
   const kC=((seed>>>9)^0xBE)&0xff,kD=((seed*0x5A5A)^0xEF)&0xff;
@@ -669,7 +665,7 @@ end
 }
 
 // ── 안티탬퍼, 무결성, shred, antiDump 등 ───────────────────────────────────
-function buildAntiTamper(seed,seed2,seed3){ /* 기존과 동일 */ 
+function buildAntiTamper(seed,seed2,seed3){ 
   const sH="0x"+seed.toString(16).toUpperCase();
   const s2H="0x"+seed2.toString(16).toUpperCase();
   const s3H="0x"+seed3.toString(16).toUpperCase();
@@ -767,7 +763,7 @@ local _K8=((_s2~_s6~_s8)*29+${(seed3>>>16)&0xff})%256
 `;
 }
 
-function buildIntegrity(srcBytes,srcLen){ /* 기존과 동일 */ 
+function buildIntegrity(srcBytes,srcLen){ 
   const a32=adler32(srcBytes),c32=crc32(srcBytes),fv=fnv1a(srcBytes),xx=xxhash32(srcBytes,0xDEAD);
   return `
 local function _adler32(s)
@@ -811,7 +807,7 @@ if _xx32(src,0xDEAD)~=${xx} then _crash() end
 `;
 }
 
-function antiDump(s){ /* 기존과 동일 */ 
+function antiDump(s){ 
   const enc=name=>{const bytes=[...name].map(c=>c.charCodeAt(0));return`string.char(${bytes.join(",")})`;};
   const pairs2=[
     [/\bstring\.char\b/g,enc("string.char")],[/\bstring\.byte\b/g,enc("string.byte")],
@@ -1068,7 +1064,7 @@ end)()`;
 }
 
 // ── 멀티파트 파서 ────────────────────────────────────────────────────────────
-function parseMultipart(buf,boundary){ /* 기존과 동일 */ 
+function parseMultipart(buf,boundary){ 
   const result={fields:{},file:null};
   const marker=Buffer.from("--"+boundary,"ascii");
   const sep=Buffer.from("\r\n\r\n","ascii");
@@ -1096,7 +1092,7 @@ function parseMultipart(buf,boundary){ /* 기존과 동일 */
   return result;
 }
 
-// ── HTML UI (고친 버전) ──────────────────────────────────────────────────────
+// ── HTML UI ─────────────────────────────────────────────────────────────────
 const HTML=`<!DOCTYPE html>
 <html lang="ko">
 <head>
@@ -1120,7 +1116,7 @@ h1{font-size:1.6rem;font-weight:800;margin-bottom:2px;background:linear-gradient
 .fname{margin-top:8px;font-size:.78rem;color:#818cf8}
 input[type=file]{display:none}
 .opts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:16px}
-.opt{display:flex;align-items:center;gap:7px;font-size:.8rem;color:#a1a1aa;background:#18181b;border:1px solid #27272a;border-radius:8px;padding:8px 10px;cursor:pointer}
+.opt{display:flex;align-items:center, gap:7px;font-size:.8rem;color:#a1a1aa;background:#18181b;border:1px solid #27272a;border-radius:8px;padding:8px 10px;cursor:pointer}
 .opt input{accent-color:#a78bfa;width:14px;height:14px}
 .btns{display:flex;flex-direction:column;gap:8px}
 .btn{width:100%;padding:13px;border:none;border-radius:10px;font-size:.95rem;font-weight:700;cursor:pointer;transition:.18s;letter-spacing:.02em}
@@ -1141,7 +1137,7 @@ input[type=file]{display:none}
 <body>
 <div class="card">
 <h1>pplay</h1>
-<div class="ver">v3.0 · 3-Layer VM · Maximum Protection</div>
+<div class="ver">v3.0 · Maximum 5초 난독화 · 5-Layer VM</div>
 <div class="layers">
 <div class="layer"><div class="lt">Layer 1</div><div class="ld">CFF 상태머신<br>XOR-LZ 압축<br>4키 스케줄</div></div>
 <div class="layer"><div class="lt">Layer 2</div><div class="ld">숫자키 메서드<br>멀티바이트 LZ<br>Multiplicative XOR</div></div>
@@ -1197,7 +1193,7 @@ btn.onclick=async()=>{
   ctrl=new AbortController();
   prog.classList.add('show');
   setProgress(5);st('업로드 중...','busy');
-  const timer=setTimeout(()=>{ctrl&&ctrl.abort();},10000);
+  const timer=setTimeout(()=>{ctrl&&ctrl.abort();st('처리 시간 초과 (5초)','err');},5000);
   const fd=new FormData();
   fd.append('file',sel);
   fd.append('split',$('split').checked?'1':'0');
@@ -1255,8 +1251,8 @@ const server=http.createServer(async(req,res)=>{
       done=true;
       try{req.destroy();}catch(_){}
       try{res.writeHead(408,{"Content-Type":"application/json"});
-        res.end(JSON.stringify({error:"처리 시간 초과 (10초)"}));}catch(_){}
-    },10000);
+        res.end(JSON.stringify({error:"처리 시간 초과 (5초)"}));}catch(_){}
+    },5000);
     try{
       const MAX_BODY=6*1024*1024;
       const chunks=[];let total=0;
@@ -1315,4 +1311,4 @@ const server=http.createServer(async(req,res)=>{
   send(404,"not found");
 });
 
-server.listen(PORT,()=>console.log(`[pplay v3.0] http://localhost:${PORT}`));
+server.listen(PORT,()=>console.log(`[pplay v3.0] http://localhost:${PORT} (최대 5초 난독화)`));
