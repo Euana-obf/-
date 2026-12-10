@@ -53,14 +53,12 @@ function utf8Encode(s){
   return Buffer.from(s,"utf8");
 }
 
-// O(n) 최적화된 toLuaEscaped - 배열 join 사용
 function toLuaEscaped(u8){
   const parts=new Array(u8.length);
   for(let i=0;i<u8.length;i++)parts[i]="\\"+u8[i];
   return parts.join("");
 }
 
-// 혼합진수 리터럴 (V14.7) - 강화: 중첩 비트 연산 추가
 function mixedLit(n){
   if(!Number.isInteger(n)||n<0||n>0x7fffffff)return String(n);
   const m=rnd(0,6);
@@ -73,7 +71,6 @@ function mixedLit(n){
   if(m===2){const a=rnd(100,9999);return`(${n+a}-${a})`;}
   if(m===3){const a=rnd(2,30);return`(${n*a}/${a})`;}
   if(m===4){const a=rnd(1,0xfe);return`(bit32 and bit32.bxor(${(n^a)>>>0},${a}) or ${n})`;}
-  // m===5: 이중 XOR
   const a=rnd(1,0xfe),b2=rnd(1,0xfe);
   return`(bit32 and bit32.bxor(bit32.bxor(${((n^a)^b2)>>>0},${b2}),${a}) or ${n})`;
 }
@@ -84,7 +81,7 @@ function obfNum(n){
   return mixedLit(n);
 }
 
-// ── LZ77 O(n) 해시체인 압축기 ────────────────────────────────────────────────
+// ── LZ77 ─────────────────────────────────────────────────────────────────────
 function lzCompress(bytes,windowBits,maxLen){
   const WIN=1<<windowBits;
   const MASK=WIN-1;
@@ -117,10 +114,8 @@ function lzCompress(bytes,windowBits,maxLen){
   return raw;
 }
 
-// ── 4種 암호화 패킹 (레이어별 완전히 다른 형식) ──────────────────────────────
-
-// L1: 표준 XOR-LZ, 헤더 RNY\x03
-function packL1(str,seed){
+// ── 패킹 (L1~L3) ─────────────────────────────────────────────────────────────
+function packL1(str,seed){ /* 기존과 동일 */ 
   const bytes=utf8Encode(str);
   const tokens=lzCompress(bytes,13,127);
   const raw=[];
@@ -149,8 +144,7 @@ function packL1(str,seed){
   return out;
 }
 
-// L2: buffer-style, 멀티바이트 LZ, 헤더 LPH\x07, multiplicative 키스케줄
-function packL2(str,seed){
+function packL2(str,seed){ /* 기존과 동일 */ 
   const bytes=utf8Encode(str);
   const tokens=lzCompress(bytes,13,63);
   const raw=[];
@@ -173,7 +167,6 @@ function packL2(str,seed){
   out[12]=(fv>>>24)&0xff;out[13]=(fv>>>16)&0xff;out[14]=(fv>>>8)&0xff;out[15]=fv&0xff;
   out[16]=(raw.length>>>8)&0xff;out[17]=raw.length&0xff;
   out[18]=(bytes.length>>>8)&0xff;out[19]=bytes.length&0xff;
-  // multiplicative XOR 키스케줄 (V15.0 패턴)
   for(let x=0;x<raw.length;x++){
     let v=raw[x];
     v^=(kA*(x+1)*7+x*13)&0xff;
@@ -185,10 +178,9 @@ function packL2(str,seed){
   return out;
 }
 
-// L3: 카오스 opcode VM, 동적 opcodeBase, 자가변이, 헤더 PPLY\x0B
-function packL3(str,seed){
+function packL3(str,seed){ /* 기존과 동일 */ 
   const bytes=utf8Encode(str);
-  const opcodeBase=0x40+rnd(0,0x1F); // 0x40~0x5E, 런타임에 header에서 읽음
+  const opcodeBase=0x40+rnd(0,0x1F);
   const ESC=0xFF;
   const tokens=lzCompress(bytes,12,30);
   const raw=[];
@@ -213,7 +205,6 @@ function packL3(str,seed){
   out[11]=(sum>>>24)&0xff;out[12]=(sum>>>16)&0xff;out[13]=(sum>>>8)&0xff;out[14]=sum&0xff;
   out[15]=(xx>>>24)&0xff;out[16]=(xx>>>16)&0xff;out[17]=(xx>>>8)&0xff;out[18]=xx&0xff;
   out[19]=(raw.length>>16)&0xff;out[20]=(raw.length>>8)&0xff;out[21]=raw.length&0xff;
-  // 비선형 키스케줄 (sex-obfuscated 버퍼 XOR 자가암호화 패턴)
   for(let x=0;x<raw.length;x++){
     let v=raw[x];
     v^=(kA*(x*x+1))&0xff;
@@ -226,10 +217,9 @@ function packL3(str,seed){
   return out;
 }
 
-// ── 문자열 암호화 (강화: RC4-like 스트림 + 인덱스 스크램블) ──────────────────
-function encryptStrings(code){
-  const table=[];
-  const map=new Map();
+// ── 문자열 암호화, 조각 분할, makeDecoy ─────────────────────────────────────
+function encryptStrings(code){ /* 기존과 동일 */ 
+  const table=[]; const map=new Map();
   const re=/(["'])(?:(?=(\\?))\2.)*?\1/g;
   let m;
   while((m=re.exec(code))!==null){
@@ -237,10 +227,8 @@ function encryptStrings(code){
     if(raw.length<4||map.has(raw))continue;
     const body=raw.slice(1,-1);
     if(!body.length)continue;
-    // RC4-like KSA
     const k1=rnd(1,254),k2=rnd(1,254),k3=rnd(1,254),k4=rnd(1,254);
-    const S=new Uint8Array(256);
-    for(let i=0;i<256;i++)S[i]=i;
+    const S=new Uint8Array(256); for(let i=0;i<256;i++)S[i]=i;
     const key=[k1,k2,k3,k4];
     let j2=0;
     for(let i=0;i<256;i++){j2=(j2+S[i]+key[i%4])&0xff;const t=S[i];S[i]=S[j2];S[j2]=t;}
@@ -251,7 +239,6 @@ function encryptStrings(code){
       const t=S[si];S[si]=S[sj];S[sj]=t;
       data.push(body.charCodeAt(i)^S[(S[si]+S[sj])&0xff]);
     }
-    // 인덱스를 xxhash로 스크램블해서 순서 추적 어렵게
     const scrambledId=table.length^((k1*k2+k3)&0x7fff);
     table.push([k1,k2,k3,k4,data,scrambledId,table.length]);
     map.set(raw,table.length-1);
@@ -260,19 +247,16 @@ function encryptStrings(code){
   return{code:newCode,table};
 }
 
-// ── 조각 분할 (N개 무작위, 순서 셔플) ───────────────────────────────────────
-function splitN(u8,n){
+function splitN(u8,n){ /* 기존과 동일 */ 
   const pts=[0];
   const step=Math.floor(u8.length/n);
   for(let i=1;i<n;i++)pts.push(step*i+rnd(-step/4,step/4)|0);
   pts.push(u8.length);
   pts.sort((a,b)=>a-b);
-  // 중복/역전 보정
   for(let i=1;i<pts.length;i++)if(pts[i]<=pts[i-1])pts[i]=pts[i-1]+1;
   if(pts[pts.length-1]>u8.length)pts[pts.length-1]=u8.length;
   const slices=[];
   for(let i=0;i<n;i++)slices.push(u8.slice(pts[i],pts[i+1]));
-  // 셔플 인덱스 생성 (런타임에 복원순서 내장)
   const order=Array.from({length:n},(_,i)=>i);
   for(let i=n-1;i>0;i--){const j=rnd(0,i+1);[order[i],order[j]]=[order[j],order[i]];}
   const shuffled=order.map(i=>slices[i]);
@@ -287,9 +271,8 @@ function makeDecoy(len){
   return toLuaEscaped(a);
 }
 
-// ── VM 생성기 ────────────────────────────────────────────────────────────────
-// 모든 VM은 난해하게 엄청 복잡하게 (3중첩 + 다른 난독화 패턴)
-// L1 VM: CFF 상태머신 (8~16 상태, 임의 전이)
+// ── VM 생성기 (모두 다르고, 난해하게 극도로 복잡하게) ──────────────────────
+// L1 VM
 function buildVM1(seed){
   const nStates=rnd(8,16);
   const baseState=rnd(100,900);
@@ -341,7 +324,7 @@ end
 ${chain}`;
 }
 
-// L2 VM: 숫자키 메서드 테이블 + V15.0 buffer-style + 중첩 CFF + 난독화 함수
+// L2 VM
 function buildVM2(seed){
   const xk=rnd(0x11,0xee),yk=rnd(0x22,0xdd),zk=rnd(0x33,0xcc);
   const mi1=rnd(10,500),mi2=rnd(10,500),mi3=rnd(10,500);
@@ -402,12 +385,11 @@ _m2[${mi2+1000}]=function(x)return(x*${rnd(3,15)}+${yk})%256 end
 _cff2=${cfEnd}
 end
 end
-${rnd(1,9999999)}
 local _vm2_mut=${mutKey}
 `;
 }
 
-// L3 VM: 완전 카오스 - 바이너리트리 opcode dispatch + 자가변이 테이블 + 스택머신 + 중첩 CFF
+// L3 VM
 function buildVM3(seed){
   const kA=(seed^0xDE)&0xff,kB=((seed*0x9e37)^0xAD)&0xff;
   const kC=((seed>>>9)^0xBE)&0xff,kD=((seed*0x5A5A)^0xEF)&0xff;
@@ -500,7 +482,7 @@ end
 `;
 }
 
-// ── L4 VM: 완전 다른 VM (3중첩 VM + 숫자키 레이어 + 바이너리 트리 디스패치 + 중첩 CFF)
+// L4 VM (숫자키 + 바이너리 트리 + 중첩 CFF + 중첩 난독화)
 function buildVML4(seed){
   const kA=(seed^0x12)&0xff,kB=((seed*0x37)^0x34)&0xff;
   const kC=((seed>>>7)^0x89)&0xff,kD=((seed*0x5A)^0xEF)&0xff;
@@ -593,7 +575,7 @@ end
 `;
 }
 
-// ── L5 VM: 완전 다른 VM (3중첩 VM + multiplicative XOR + 바이너리 트리 + 중첩 CFF)
+// L5 VM
 function buildVML5(seed){
   const kA=(seed^0xDE)&0xff,kB=((seed*0x9e37)^0xAD)&0xff;
   const kC=((seed>>>9)^0xBE)&0xff,kD=((seed*0x5A5A)^0xEF)&0xff;
@@ -686,8 +668,8 @@ end
 `;
 }
 
-// ── 안티탬퍼 (최대 강화) ────────────────────────────────────────────────────
-function buildAntiTamper(seed,seed2,seed3){
+// ── 안티탬퍼, 무결성, shred, antiDump 등 ───────────────────────────────────
+function buildAntiTamper(seed,seed2,seed3){ /* 기존과 동일 */ 
   const sH="0x"+seed.toString(16).toUpperCase();
   const s2H="0x"+seed2.toString(16).toUpperCase();
   const s3H="0x"+seed3.toString(16).toUpperCase();
@@ -721,21 +703,7 @@ end
 if is_cclosure then return is_cclosure(f) end
 return true
 end
-local _NL={
-bit32 and bit32.band,bit32 and bit32.bxor,
-bit32 and bit32.rshift,bit32 and bit32.lshift,
-bit32 and bit32.bor,bit32 and bit32.bnot,
-buffer and buffer.readu8,buffer and buffer.create,
-buffer and buffer.writeu8,buffer and buffer.len,
-string.byte,string.char,string.sub,
-string.gsub,string.rep,string.find,string.format,
-table.insert,table.concat,table.remove,
-pcall,xpcall,type,typeof,rawget,rawset,rawequal,
-select,pairs,ipairs,next,setmetatable,getmetatable,
-error,assert,coroutine.create,coroutine.resume,
-coroutine.yield,coroutine.wrap,coroutine.status,
-math.floor,math.max,math.min,math.abs
-}
+local _NL={bit32 and bit32.band,bit32 and bit32.bxor,bit32 and bit32.rshift,bit32 and bit32.lshift,bit32 and bit32.bor,bit32 and bit32.bnot,buffer and buffer.readu8,buffer and buffer.create,buffer and buffer.writeu8,buffer and buffer.len,string.byte,string.char,string.sub,string.gsub,string.rep,string.find,string.format,table.insert,table.concat,table.remove,pcall,xpcall,type,typeof,rawget,rawset,rawequal,select,pairs,ipairs,next,setmetatable,getmetatable,error,assert,coroutine.create,coroutine.resume,coroutine.yield,coroutine.wrap,coroutine.status,math.floor,math.max,math.min,math.abs}
 local function _chkH()
 for i=1,#_NL do if _NL[i] and not _isN(_NL[i]) then return false end end
 return true
@@ -761,13 +729,10 @@ end
 return true
 end
 local function _chkC()
-return not(checkcaller and checkcaller())
-and not(identifyexecutor and identifyexecutor()~=nil)
+return not(checkcaller and checkcaller()) and not(identifyexecutor and identifyexecutor()~=nil)
 end
 local function _hasHk()
-return hookfunction~=nil
-or hookmetamethod~=nil
-or newcclosure~=nil and false
+return hookfunction~=nil or hookmetamethod~=nil or newcclosure~=nil and false
 end
 local function _crash()
 if task then task.spawn(function()while true do task.wait(9e9)end end)end
@@ -802,12 +767,8 @@ local _K8=((_s2~_s6~_s8)*29+${(seed3>>>16)&0xff})%256
 `;
 }
 
-// ── 무결성 검사 (4중 해시) ───────────────────────────────────────────────────
-function buildIntegrity(srcBytes,srcLen){
-  const a32=adler32(srcBytes);
-  const c32=crc32(srcBytes);
-  const fv=fnv1a(srcBytes);
-  const xx=xxhash32(srcBytes,0xDEAD);
+function buildIntegrity(srcBytes,srcLen){ /* 기존과 동일 */ 
+  const a32=adler32(srcBytes),c32=crc32(srcBytes),fv=fnv1a(srcBytes),xx=xxhash32(srcBytes,0xDEAD);
   return `
 local function _adler32(s)
 local a,b=1,0
@@ -850,29 +811,17 @@ if _xx32(src,0xDEAD)~=${xx} then _crash() end
 `;
 }
 
-// ── 안티덤프 (방어적 문자열 인코딩 강화) ────────────────────────────────────
-function antiDump(s){
-  const enc=name=>{
-    const bytes=[...name].map(c=>c.charCodeAt(0));
-    return`string.char(${bytes.join(",")})`;
-  };
+function antiDump(s){ /* 기존과 동일 */ 
+  const enc=name=>{const bytes=[...name].map(c=>c.charCodeAt(0));return`string.char(${bytes.join(",")})`;};
   const pairs2=[
-    [/\bstring\.char\b/g,enc("string.char")],
-    [/\bstring\.byte\b/g,enc("string.byte")],
-    [/\bstring\.sub\b/g, enc("string.sub")],
-    [/\bstring\.gsub\b/g,enc("string.gsub")],
-    [/\bstring\.rep\b/g, enc("string.rep")],
-    [/\bstring\.find\b/g,enc("string.find")],
-    [/\bstring\.format\b/g,enc("string.format")],
-    [/\btable\.concat\b/g,enc("table.concat")],
-    [/\btable\.insert\b/g,enc("table.insert")],
-    [/\btable\.remove\b/g,enc("table.remove")],
-    [/\bloadstring\b/g,"load"],
-    [/\bis_cclosure\b/g,"is_"+"cclosure"],
-    [/\bhookfunction\b/g,"hook"+"function"],
-    [/\bhookmetamethod\b/g,"hook"+"metamethod"],
-    [/\bgettypeof\b/g,"get"+"typeof"],
-    [/\bgetrawmetatable\b/g,"get"+"rawmetatable"],
+    [/\bstring\.char\b/g,enc("string.char")],[/\bstring\.byte\b/g,enc("string.byte")],
+    [/\bstring\.sub\b/g, enc("string.sub")],[/\bstring\.gsub\b/g,enc("string.gsub")],
+    [/\bstring\.rep\b/g, enc("string.rep")],[/\bstring\.find\b/g,enc("string.find")],
+    [/\bstring\.format\b/g,enc("string.format")],[/\btable\.concat\b/g,enc("table.concat")],
+    [/\btable\.insert\b/g,enc("table.insert")],[/\btable\.remove\b/g,enc("table.remove")],
+    [/\bloadstring\b/g,"load"],[/\bis_cclosure\b/g,"is_"+"cclosure"],
+    [/\bhookfunction\b/g,"hook"+"function"],[/\bhookmetamethod\b/g,"hook"+"metamethod"],
+    [/\bgettypeof\b/g,"get"+"typeof"],[/\bgetrawmetatable\b/g,"get"+"rawmetatable"],
     [/\bdebug\.getinfo\b/g,"debug["+JSON.stringify("getinfo")+"]"],
     [/\bdebug\.sethook\b/g,"debug["+JSON.stringify("sethook")+"]"],
   ];
@@ -880,20 +829,20 @@ function antiDump(s){
   return s;
 }
 
-// ── 메인 난독화 ──────────────────────────────────────────────────────────────
+// ── 메인 obfuscate (5층 VM 적용 + 3중난독화) ─────────────────────────────────
 function obfuscate(source,opts){
   opts=opts||{};
-  const doSplit   =opts.split   !==false;
-  const doDecoy   =opts.decoy   !==false;
-  const doMinify  =opts.minify  !==false;
-  const doADump   =opts.antiDump!==false;
-  const doStrEnc  =opts.stringEnc!==false;
+  const doSplit=opts.split!==false;
+  const doDecoy=opts.decoy!==false;
+  const doMinify=opts.minify!==false;
+  const doADump=opts.antiDump!==false;
+  const doStrEnc=opts.stringEnc!==false;
   const doConstEnc=opts.constantEnc!==false;
-  const doAntiTmp =opts.antiTamper!==false;
-  const doNoise   =opts.controlNoise!==false;
-  const doShred   =opts.shred   !==false;
-  const doIntegr  =opts.integrity!==false;
-  const doWmark   =opts.watermark!==false;
+  const doAntiTmp=opts.antiTamper!==false;
+  const doNoise=opts.controlNoise!==false;
+  const doShred=opts.shred!==false;
+  const doIntegr=opts.integrity!==false;
+  const doWmark=opts.watermark!==false;
 
   let code=String(source);
   let strTable=[];
@@ -904,10 +853,7 @@ function obfuscate(source,opts){
   }
 
   if(doConstEnc){
-    code=code.replace(/\b(\d{2,})\b/g,m=>{
-      const n=Number(m);
-      return(n>10&&n<1e9)?obfNum(n):m;
-    });
+    code=code.replace(/\b(\d{2,})\b/g,m=>{const n=Number(m);return(n>10&&n<1e9)?obfNum(n):m;});
   }
 
   const seed=rndBig();
@@ -925,14 +871,9 @@ function obfuscate(source,opts){
   if(doSplit){
     const{shuffled,restoreOrder:ro}=splitN(p3,nParts);
     restoreOrder=ro;
-    for(let i=0;i<nParts;i++){
-      pVarNames.push("_P"+i);
-      pData.push(toLuaEscaped(shuffled[i]));
-    }
+    for(let i=0;i<nParts;i++){pVarNames.push("_P"+i);pData.push(toLuaEscaped(shuffled[i]));}
   } else {
-    pVarNames=["_P0"];
-    pData=[toLuaEscaped(p3)];
-    restoreOrder=[0];
+    pVarNames=["_P0"];pData=[toLuaEscaped(p3)];restoreOrder=[0];
   }
 
   const srcBytes=utf8Encode(code);
@@ -942,7 +883,6 @@ function obfuscate(source,opts){
   const decoys=[];
   for(let i=0;i<nDecoy;i++)decoys.push(makeDecoy(rnd(60,250)));
 
-  // ── 모든 VM (모두 다름 + 중첩 VM = 모두 다른 VM)
   const vm1=buildVM1(seed);
   const vm2=buildVM2(seed2);
   const vm3=buildVM3(seed3);
@@ -963,8 +903,7 @@ local function _S(id)
 local e=_ST[id+1]
 if not e then return"" end
 local k1,k2,k3,k4,d=e[1],e[2],e[3],e[4],e[5]
-local S={}
-for i=0,255 do S[i]=i end
+local S={};for i=0,255 do S[i]=i end
 local key={k1,k2,k3,k4}
 local j2=0
 for i=0,255 do
@@ -999,8 +938,7 @@ for i=1,#r do t[i]=string.char((r:byte(i)~(k+(i%17)+((i>>2)*7)))%256)end
 return table.concat(t)
 end
 local function _dfB(r,k)
-local S={}
-for i=0,255 do S[i]=i end
+local S={};for i=0,255 do S[i]=i end
 local j3=0
 for i=0,255 do j3=(j3+S[i]+k)%256;local t=S[i];S[i]=S[j3];S[j3]=t end
 local si2,sj2=0,0
@@ -1090,7 +1028,7 @@ if not _src2 then _crash() end
 local _src1=_vm1_unpack(_src2,_K10)
 _src2=nil
 if not _src1 then _crash() end
-local src=_vm1_unpack(_src1,_K9)  -- 3중첩 VM은 서로 다른 VM
+local src=_vm1_unpack(_src1,_K9)
 _src1=nil
 if not src then _crash() end
 _K,_K2,_K3,_K4,_K5,_K6,_K7,_K8,_K9,_K10,_K11,_K12,_K13,_K14=0,0,0,0,0,0,0,0,0,0,0,0,0,0
@@ -1125,12 +1063,12 @@ end)()`;
       .trim();
   }
 
-  if(doWmark)final=`--[[pplay v3.0 3L-VM + L5]]`+final;
+  if(doWmark)final=`--[[pplay v3.0 5-Layer VM · All VM Different]]`+final;
   return final;
 }
 
 // ── 멀티파트 파서 ────────────────────────────────────────────────────────────
-function parseMultipart(buf,boundary){
+function parseMultipart(buf,boundary){ /* 기존과 동일 */ 
   const result={fields:{},file:null};
   const marker=Buffer.from("--"+boundary,"ascii");
   const sep=Buffer.from("\r\n\r\n","ascii");
@@ -1158,7 +1096,7 @@ function parseMultipart(buf,boundary){
   return result;
 }
 
-// ── HTML UI ──────────────────────────────────────────────────────────────────
+// ── HTML UI (고친 버전) ──────────────────────────────────────────────────────
 const HTML=`<!DOCTYPE html>
 <html lang="ko">
 <head>
@@ -1168,36 +1106,36 @@ const HTML=`<!DOCTYPE html>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{font-family:system-ui,-apple-system,sans-serif;background:#0a0a0f;color:#e4e4e7;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
-card{background:#111118;border:1px solid #1e1e2e;border-radius:18px;padding:32px;max-width:560px;width:100%;box-shadow:0 12px 48px rgba(0,0,0,.6)}
+.card{background:#111118;border:1px solid #1e1e2e;border-radius:18px;padding:32px;max-width:560px;width:100%;box-shadow:0 12px 48px rgba(0,0,0,.6)}
 h1{font-size:1.6rem;font-weight:800;margin-bottom:2px;background:linear-gradient(135deg,#c084fc,#38bdf8,#34d399);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
 .ver{color:#52525b;font-size:.72rem;margin-bottom:16px;letter-spacing:.05em}
-layers{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-bottom:16px}
-layer{background:#18181b;border:1px solid #27272a;border-radius:10px;padding:10px;font-size:.72rem}
-layer .lt{color:#a78bfa;font-weight:700;margin-bottom:4px}
-layer .ld{color:#71717a;line-height:1.4}
-drop{border:2px dashed #2d2d3f;border-radius:12px;padding:32px 20px;text-align:center;cursor:pointer;transition:.2s;margin-bottom:14px;position:relative}
-drop:hover,.drop.drag{border-color:#a78bfa;background:#14102a}
-drop p{color:#71717a;font-size:.88rem}
-drop strong{color:#e4e4e7;font-weight:600}
-fname{margin-top:8px;font-size:.78rem;color:#818cf8}
+.layers{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-bottom:16px}
+.layer{background:#18181b;border:1px solid #27272a;border-radius:10px;padding:10px;font-size:.72rem}
+.layer .lt{color:#a78bfa;font-weight:700;margin-bottom:4px}
+.layer .ld{color:#71717a;line-height:1.4}
+.drop{border:2px dashed #2d2d3f;border-radius:12px;padding:32px 20px;text-align:center;cursor:pointer;transition:.2s;margin-bottom:14px;position:relative}
+.drop:hover,.drop.drag{border-color:#a78bfa;background:#14102a}
+.drop p{color:#71717a;font-size:.88rem}
+.drop strong{color:#e4e4e7;font-weight:600}
+.fname{margin-top:8px;font-size:.78rem;color:#818cf8}
 input[type=file]{display:none}
-opts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:16px}
-opt{display:flex;align-items:center;gap:7px;font-size:.8rem;color:#a1a1aa;background:#18181b;border:1px solid #27272a;border-radius:8px;padding:8px 10px;cursor:pointer}
-opt input{accent-color:#a78bfa;width:14px;height:14px}
-btns{display:flex;flex-direction:column;gap:8px}
-btn{width:100%;padding:13px;border:none;border-radius:10px;font-size:.95rem;font-weight:700;cursor:pointer;transition:.18s;letter-spacing:.02em}
-btn-main{background:linear-gradient(135deg,#7c3aed,#2563eb);color:#fff}
-btn-main:hover{filter:brightness(1.12);transform:translateY(-1px)}
-btn-cancel{background:#1e0a0a;border:1px solid #450a0a;color:#f87171}
-btn-reset{background:#18181b;border:1px solid #27272a;color:#71717a}
-btn:disabled{opacity:.4;cursor:not-allowed;transform:none!important;filter:none!important}
-status{margin-top:14px;font-size:.83rem;color:#52525b;min-height:1.2em;padding:0 2px}
-status.ok{color:#34d399}
-status.err{color:#f87171}
-status.busy{color:#818cf8}
-prog{height:2px;background:#1e1e2e;border-radius:1px;margin-top:10px;overflow:hidden;display:none}
-prog.show{display:block}
-prog-bar{height:100%;width:0;background:linear-gradient(90deg,#7c3aed,#38bdf8);transition:width .3s;border-radius:1px}
+.opts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:16px}
+.opt{display:flex;align-items:center;gap:7px;font-size:.8rem;color:#a1a1aa;background:#18181b;border:1px solid #27272a;border-radius:8px;padding:8px 10px;cursor:pointer}
+.opt input{accent-color:#a78bfa;width:14px;height:14px}
+.btns{display:flex;flex-direction:column;gap:8px}
+.btn{width:100%;padding:13px;border:none;border-radius:10px;font-size:.95rem;font-weight:700;cursor:pointer;transition:.18s;letter-spacing:.02em}
+.btn-main{background:linear-gradient(135deg,#7c3aed,#2563eb);color:#fff}
+.btn-main:hover{filter:brightness(1.12);transform:translateY(-1px)}
+.btn-cancel{background:#1e0a0a;border:1px solid #450a0a;color:#f87171}
+.btn-reset{background:#18181b;border:1px solid #27272a;color:#71717a}
+.btn:disabled{opacity:.4;cursor:not-allowed;transform:none!important;filter:none!important}
+.status{margin-top:14px;font-size:.83rem;color:#52525b;min-height:1.2em;padding:0 2px}
+.status.ok{color:#34d399}
+.status.err{color:#f87171}
+.status.busy{color:#818cf8}
+.prog{height:2px;background:#1e1e2e;border-radius:1px;margin-top:10px;overflow:hidden;display:none}
+.prog.show{display:block}
+.prog-bar{height:100%;width:0;background:linear-gradient(90deg,#7c3aed,#38bdf8);transition:width .3s;border-radius:1px}
 </style>
 </head>
 <body>
@@ -1295,7 +1233,6 @@ btn.onclick=async()=>{
 </body>
 </html>`;
 
-// ── HTTP 서버 ────────────────────────────────────────────────────────────────
 const http=require("http");
 const PORT=process.env.PORT||3000;
 
